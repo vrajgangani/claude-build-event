@@ -475,6 +475,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
   border: 2px solid var(--color-kindred-soft);
   box-shadow: 0 0 0 3px rgba(255, 157, 46, 0.22), 0 0 18px 4px rgba(255, 157, 46, 0.45);
 }

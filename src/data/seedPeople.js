@@ -98,6 +98,27 @@ const PROJECT_AUDIENCE = [
 
 const AVATAR_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669', '#0891b2', '#4f46e5', '#b45309', '#be123c', '#0d9488'];
 
+// Profile photos come from the Random User project (randomuser.me), which serves 100 portraits
+// per gender at fixed URLs. First names decide which set, so a photo fits its name.
+const FEMININE_NAMES = new Set([
+  'Maya', 'Sofia', 'Priya', 'Elena', 'Zoe', 'Ananya', 'Hana', 'Aisha', 'Freya', 'Mei',
+  'Clara', 'Nina', 'Isha', 'Yuki', 'Leila', 'Ines', 'Tara', 'Chloe', 'Amara', 'Kavya',
+]);
+
+function hashOf(key) {
+  let h = 7;
+  const s = String(key || 'x');
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) % 9973;
+  return h;
+}
+
+// The same person always gets the same photo. `size` is 'med' (72px) or 'large' (128px).
+export function portraitUrlFor(firstName, key, size = 'med') {
+  const set = FEMININE_NAMES.has(firstName) ? 'women' : 'men';
+  const sizePath = size === 'large' ? '' : `${size}/`;
+  return `https://randomuser.me/api/portraits/${sizePath}${set}/${hashOf(key) % 100}.jpg`;
+}
+
 export function avatarColorFor(key) {
   let h = 7;
   const s = String(key || 'x');
@@ -157,6 +178,8 @@ function makePerson(rand, id, place) {
     name: `${first} ${last}`,
     handle: `@${username}`,
     avatarColor: avatarColorFor(username),
+    avatarUrl: portraitUrlFor(first, username),
+    avatarUrlLarge: portraitUrlFor(first, username, 'large'),
     city: place.city,
     region: place.region,
     country: place.country,

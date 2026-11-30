@@ -27,10 +27,14 @@ export function Avatar({ person, size = 40 }) {
     .join('')
     .slice(0, 2)
     .toUpperCase();
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const photo = size > 44 ? person.avatarUrlLarge || person.avatarUrl : person.avatarUrl;
   return (
     <span
       aria-hidden="true"
       style={{
+        position: 'relative',
+        overflow: 'hidden',
         width: size,
         height: size,
         borderRadius: 9999,
@@ -45,6 +49,16 @@ export function Avatar({ person, size = 40 }) {
       }}
     >
       {text}
+      {/* The photo sits over the initials, which stay as the fallback if it doesn't load. */}
+      {photo && !photoFailed && (
+        <img
+          src={photo}
+          alt=""
+          loading="lazy"
+          onError={() => setPhotoFailed(true)}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+        />
+      )}
     </span>
   );
 }

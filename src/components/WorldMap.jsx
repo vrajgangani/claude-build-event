@@ -58,6 +58,18 @@ function toGeoJson(people) {
   };
 }
 
+// Lays a person's photo over their initials; the initials remain if the photo fails to load.
+function addPhoto(dot, person) {
+  if (!person.avatarUrl) return;
+  const img = document.createElement('img');
+  img.src = person.avatarUrl;
+  img.alt = '';
+  img.style.cssText =
+    'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:9999px;';
+  img.addEventListener('error', () => img.remove());
+  dot.appendChild(img);
+}
+
 // Small pin at the far end of a kindred line: who it is and how strongly you match.
 function buildKindredEl(person, onClick) {
   const el = document.createElement('button');
@@ -70,6 +82,7 @@ function buildKindredEl(person, onClick) {
   dot.className = 'iw-kindred-dot';
   dot.textContent = initials(person.name);
   dot.style.background = person.avatarColor;
+  addPhoto(dot, person);
 
   const chip = document.createElement('span');
   chip.className = 'iw-kindred-chip';
@@ -102,6 +115,8 @@ function buildAvatarEl(person, { selected, onClick }) {
   const dot = document.createElement('span');
   dot.textContent = initials(person.name);
   dot.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;background:${person.avatarColor};color:#fff;font:700 ${selected ? 15 : 12}px Inter,sans-serif;display:flex;align-items:center;justify-content:center;border:${selected ? '3px solid #0066ff' : '2px solid rgba(255,255,255,0.9)'};box-shadow:0 6px 18px rgba(0,0,0,0.55);position:relative;`;
+
+  addPhoto(dot, person);
 
   if (person.isMe) {
     // Home beacon: a slow warm ripple so you can always find yourself on the planet.

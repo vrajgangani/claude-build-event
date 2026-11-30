@@ -2,7 +2,7 @@
 
 A 3D world map for finding indie hackers with a similar mindset: near you, in your city, your state, your country, or anywhere.
 
-This is a front-end demo. There is no backend and no sign-in; the members on the map are generated sample data, and your own profile is kept in your browser.
+This is a front-end demo. There is no backend and no sign-in; the members on the map are generated sample data (their profile photos are stock portraits from randomuser.me), and your own profile is kept in your browser.
 
 ## What it does
 
