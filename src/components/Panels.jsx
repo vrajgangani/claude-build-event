@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Globe2, LocateFixed, MapPin, Search, Sparkles, X } from 'lucide-react';
 import { CITIES, INTERESTS, LOOKING_FOR, SKILLS } from '../data/seedPeople';
 
@@ -70,6 +70,63 @@ function Chip({ active, highlight, onClick, children }) {
   );
 }
 
+// Counts up to `value` once, so a match score lands instead of just appearing.
+function useCountUp(value, ms = 650) {
+  const [shown, setShown] = useState(value);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setShown(value);
+      return undefined;
+    }
+    const start = performance.now();
+    let frame;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / ms);
+      setShown(Math.round(value * (1 - (1 - t) ** 3)));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, ms]);
+  return shown;
+}
+
+// ---------------------------------------------------------------------------
+// Bottom dock: the people at the far end of the warm lines on the globe
+// ---------------------------------------------------------------------------
+export function KindredDock({ kindred, onSelect, leftPad = 0 }) {
+  if (!kindred?.length) return null;
+  return (
+    <nav
+      className="iw-dock"
+      aria-label="Your kindred minds worldwide"
+      style={{ left: `calc(50% + ${leftPad / 2}px)` }}
+    >
+      <span className="iw-dock-label">
+        <span className="iw-dock-ember" aria-hidden="true" />
+        Kindred minds worldwide
+      </span>
+      <span className="iw-dock-people">
+        {kindred.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="iw-dock-person"
+            onClick={() => onSelect(p)}
+            aria-label={`${p.name}, ${p.city}, ${p.match}% match`}
+          >
+            <Avatar person={p} size={30} />
+            <span className="iw-dock-meta">
+              <span className="iw-dock-city">{p.city}</span>
+              <span className="iw-dock-match">{p.match}%</span>
+            </span>
+          </button>
+        ))}
+      </span>
+    </nav>
+  );
+}
+
 const sectionLabel = { color: '#707070', marginBottom: 8, display: 'block' };
 
 // ---------------------------------------------------------------------------
@@ -77,7 +134,8 @@ const sectionLabel = { color: '#707070', marginBottom: 8, display: 'block' };
 // ---------------------------------------------------------------------------
 export function FilterPanel({ me, scope, onScope, similarOnly, onSimilarOnly, results, selectedId, onSelect, onEditProfile, width }) {
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(true);
+  // On a phone the open panel would cover the whole globe, so it starts collapsed there.
+  const [open, setOpen] = useState(() => window.innerWidth > 820);
   const [listOpen, setListOpen] = useState(false);
 
   const suggestions = useMemo(() => {
@@ -241,6 +299,7 @@ export function FilterPanel({ me, scope, onScope, similarOnly, onSimilarOnly, re
               <button
                 key={p.id}
                 type="button"
+                className="iw-result"
                 onClick={() => onSelect(p)}
                 style={{
                   width: '100%',
@@ -302,10 +361,11 @@ export function PersonDrawer({ person, distanceKm, onClose }) {
     d.canLearnFromMe.length && `They want to learn ${d.canLearnFromMe.join(', ')}, which you know.`,
     d.sharedGoals.length && `You are both looking for: ${d.sharedGoals.join(', ').toLowerCase()}.`,
   ].filter(Boolean);
+  const shownMatch = useCountUp(person.match);
 
   return (
     <aside
-      className="surface-card clean-scroll"
+      className="surface-card clean-scroll iw-drawer"
       aria-label={`Profile of ${person.name}`}
       style={{
         position: 'absolute',
@@ -338,7 +398,7 @@ export function PersonDrawer({ person, distanceKm, onClose }) {
 
       <div className="surface-card-inverse" style={{ marginTop: 16, padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontSize: 34, fontWeight: 652, lineHeight: 1 }}>{person.match}%</span>
+          <span style={{ fontSize: 34, fontWeight: 652, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{shownMatch}%</span>
           <span className="type-body-sm" style={{ color: '#adadad' }}>mindset match</span>
         </div>
         {reasons.length > 0 ? (
@@ -420,7 +480,7 @@ export function ProfileModal({ me, detectedCity, onSave, onClose }) {
       }}
     >
       <form
-        className="surface-card clean-scroll"
+        className="surface-card clean-scroll iw-modal"
         onSubmit={(e) => {
           e.preventDefault();
           onSave({ ...draft, name: draft.name.trim() || 'You' });

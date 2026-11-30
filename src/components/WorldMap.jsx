@@ -1,10 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
-import { buildDensityCells } from '../services/geo';
+import { buildDensityCells, greatCircleArc, haversineKm, pointOnLine, sliceLine } from '../services/geo';
 
 const WORLD_VIEW = { center: [60, 22], zoom: 1.7, pitch: 0, bearing: 0 };
 const AVATAR_ZOOM = 10.5;
 const MAX_AVATARS = 70;
+
+// Kindred lines: warm arcs from you to your closest minds. Warm is reserved for "yours";
+// everyone else on the map stays in the cool cyan/blue family.
+const INTRO_START_ZOOM = 0.75;
+const INTRO_MS = 2400;
+const ARC_DRAW_MS = 1500;
+const ARC_STAGGER_MS = 240;
+const PULSE_PERIOD_MS = 3600;
+const SELECTED_ARC_MS = 900;
+const SPIN_DEG_PER_SEC = 3;
+const SPIN_RESUME_MS = 500;
+
+const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const emptyCollection = () => ({ type: 'FeatureCollection', features: [] });
+const lineFeature = (coordinates, properties = {}) => ({
+  type: 'Feature',
+  properties,
+  geometry: { type: 'LineString', coordinates },
+});
 
 // Public Mapbox key, supplied at build time through the VITE_MAPBOX_ACCESS_TOKEN env variable.
 function mapboxKeyFromEnv() {
@@ -35,12 +55,38 @@ function toGeoJson(people) {
   };
 }
 
+// Small pin at the far end of a kindred line: who it is and how strongly you match.
+function buildKindredEl(person, onClick) {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'iw-kindred-pin';
+  el.setAttribute('aria-label', `${person.name}, ${person.city}, ${person.match}% match`);
+  el.title = `${person.name} · ${person.city}`;
+
+  const dot = document.createElement('span');
+  dot.className = 'iw-kindred-dot';
+  dot.textContent = initials(person.name);
+  dot.style.background = person.avatarColor;
+
+  const chip = document.createElement('span');
+  chip.className = 'iw-kindred-chip';
+  chip.textContent = `${person.match}%`;
+
+  el.append(dot, chip);
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick(person);
+  });
+  return el;
+}
+
 function buildAvatarEl(person, { selected, onClick }) {
   const el = document.createElement('button');
   el.type = 'button';
   el.setAttribute('aria-label', `${person.name}, ${person.city}`);
   el.style.cssText =
     'background:none;border:none;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;';
+  if (person.isMe) el.className = 'iw-me-pin';
 
   if (selected || person.isMe) {
     const label = document.createElement('span');
@@ -53,6 +99,14 @@ function buildAvatarEl(person, { selected, onClick }) {
   const dot = document.createElement('span');
   dot.textContent = initials(person.name);
   dot.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;background:${person.avatarColor};color:#fff;font:700 ${selected ? 15 : 12}px Inter,sans-serif;display:flex;align-items:center;justify-content:center;border:${selected ? '3px solid #0066ff' : '2px solid rgba(255,255,255,0.9)'};box-shadow:0 6px 18px rgba(0,0,0,0.55);position:relative;`;
+
+  if (person.isMe) {
+    // Home beacon: a slow warm ripple so you can always find yourself on the planet.
+    const beacon = document.createElement('span');
+    beacon.className = 'iw-beacon';
+    beacon.setAttribute('aria-hidden', 'true');
+    dot.appendChild(beacon);
+  }
 
   if (!person.isMe && person.match != null) {
     const badge = document.createElement('span');
@@ -75,8 +129,9 @@ function buildAvatarEl(person, { selected, onClick }) {
  * - me: the visitor's own profile (always pinned)
  * - focus: { type: 'world' } | { type: 'bbox', bbox } | { type: 'point', center, zoom }
  *   A new object flies the camera there.
+ * - kindred: the visitor's closest minds; each gets a warm line drawn to it from "me"
  */
-export default function WorldMap({ people, me, selectedId, onSelect, focus, leftPad }) {
+export default function WorldMap({ people, me, selectedId, onSelect, focus, leftPad, kindred }) {
   const token = mapboxKeyFromEnv();
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -85,6 +140,9 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
   const userTouchedRef = useRef(false);
   const flightRef = useRef(0);
   const latestRef = useRef({});
+  const kindredPinsRef = useRef([]);
+  const introPlayedRef = useRef(false);
+  const openedRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
 
@@ -145,6 +203,8 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
         style: 'mapbox://styles/mapbox/dark-v11',
         projection: 'globe',
         ...WORLD_VIEW,
+        // Start far out; the globe eases in once it has loaded.
+        zoom: prefersReducedMotion() ? WORLD_VIEW.zoom : INTRO_START_ZOOM,
         antialias: true,
         attributionControl: true,
       });
@@ -222,6 +282,59 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
         labelLayerId
       );
 
+      // Kindred lines sit under the member clusters so the dots stay readable.
+      map.addSource('kindred-arcs', { type: 'geojson', data: emptyCollection() });
+      map.addSource('kindred-pulses', { type: 'geojson', data: emptyCollection() });
+      map.addSource('selected-arc', { type: 'geojson', data: emptyCollection() });
+      const fadeWithZoom = (max) => ['interpolate', ['linear'], ['zoom'], 1, max, 5, max * 0.7, 9, 0];
+      const roundLine = { 'line-cap': 'round', 'line-join': 'round' };
+
+      map.addLayer({
+        id: 'kindred-glow',
+        type: 'line',
+        source: 'kindred-arcs',
+        layout: roundLine,
+        paint: { 'line-color': '#ff9d2e', 'line-width': 9, 'line-blur': 8, 'line-opacity': fadeWithZoom(0.5) },
+      });
+      map.addLayer({
+        id: 'kindred-core',
+        type: 'line',
+        source: 'kindred-arcs',
+        layout: roundLine,
+        paint: { 'line-color': '#ffd699', 'line-width': 1.6, 'line-opacity': fadeWithZoom(0.95) },
+      });
+      map.addLayer({
+        id: 'selected-arc-glow',
+        type: 'line',
+        source: 'selected-arc',
+        layout: roundLine,
+        paint: { 'line-color': '#ffffff', 'line-width': 10, 'line-blur': 9, 'line-opacity': 0.45 },
+      });
+      map.addLayer({
+        id: 'selected-arc-core',
+        type: 'line',
+        source: 'selected-arc',
+        layout: roundLine,
+        paint: { 'line-color': '#ffffff', 'line-width': 2.2, 'line-opacity': 1 },
+      });
+      map.addLayer({
+        id: 'kindred-pulse-glow',
+        type: 'circle',
+        source: 'kindred-pulses',
+        paint: {
+          'circle-color': '#ffb347',
+          'circle-radius': 11,
+          'circle-blur': 1,
+          'circle-opacity': ['*', ['get', 'o'], 0.9],
+        },
+      });
+      map.addLayer({
+        id: 'kindred-pulse',
+        type: 'circle',
+        source: 'kindred-pulses',
+        paint: { 'circle-color': '#fff6e0', 'circle-radius': 2.6, 'circle-opacity': ['get', 'o'] },
+      });
+
       map.addLayer({
         id: 'cluster-glow',
         type: 'circle',
@@ -296,29 +409,52 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
       });
 
       map.on('moveend', syncMarkers);
+      // Up close the avatar pins take over, so the kindred pins step back.
+      map.on('zoom', () => {
+        map.getContainer().classList.toggle('iw-close', map.getZoom() >= AVATAR_ZOOM - 1.5);
+      });
       setLoaded(true);
     });
 
+    // The globe spins on its own, hands over the moment someone touches it,
+    // and picks up again shortly after they let go (only while zoomed out to the globe).
+    let resumeTimer;
     const stopAuto = () => {
+      clearTimeout(resumeTimer);
       spinRef.current = false;
       userTouchedRef.current = true;
     };
+    const resumeSoon = () => {
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        if (map.getZoom() < 3.5) spinRef.current = true;
+      }, SPIN_RESUME_MS);
+    };
     map.on('mousedown', stopAuto);
     map.on('touchstart', stopAuto);
-    map.on('wheel', stopAuto);
+    map.on('wheel', () => {
+      stopAuto();
+      resumeSoon();
+    });
+    map.on('mouseup', resumeSoon);
+    map.on('touchend', resumeSoon);
+    map.on('dragend', resumeSoon);
 
-    // Slow idle spin of the globe until someone touches it.
     let frame;
-    const spin = () => {
+    let last = performance.now();
+    const spin = (now) => {
+      const dt = Math.min(now - last, 100);
+      last = now;
       if (spinRef.current && !prefersReducedMotion() && !map.isMoving() && map.getZoom() < 3.5) {
         const c = map.getCenter();
-        map.jumpTo({ center: [c.lng - 0.05, c.lat] });
+        map.jumpTo({ center: [c.lng - (SPIN_DEG_PER_SEC * dt) / 1000, c.lat] });
       }
       frame = requestAnimationFrame(spin);
     };
     frame = requestAnimationFrame(spin);
 
     return () => {
+      clearTimeout(resumeTimer);
       cancelAnimationFrame(frame);
       markersRef.current.forEach((entry) => entry.marker.remove());
       markersRef.current.clear();
@@ -331,7 +467,16 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
   // 2. Keep the area left of the map clear of the filter panel.
   useEffect(() => {
     if (!loaded) return;
-    mapRef.current.setPadding({ left: leftPad, top: 0, right: 0, bottom: 0 });
+    const padding = { left: leftPad, top: 0, right: 0, bottom: 0 };
+    if (!openedRef.current && !prefersReducedMotion()) {
+      // Opening: drift in from deep space; the kindred lines draw themselves as it settles.
+      // The padding rides along with the zoom so the two never fight over the camera.
+      openedRef.current = true;
+      mapRef.current.easeTo({ zoom: WORLD_VIEW.zoom, padding, duration: INTRO_MS, easing: easeOutCubic });
+      return;
+    }
+    openedRef.current = true;
+    mapRef.current.setPadding(padding);
   }, [leftPad, loaded]);
 
   // 3. Push data into the map.
@@ -386,6 +531,129 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
       map.easeTo({ bearing: map.getBearing() + 40, duration: 50000, easing: (t) => t });
     });
   }, [focus, loaded]);
+
+  // 5. Kindred lines: draw one warm arc at a time from me to each of my closest minds,
+  //    drop a pin where it lands, then keep a point of light travelling along every arc.
+  useEffect(() => {
+    if (!loaded) return undefined;
+    const map = mapRef.current;
+    const reduced = prefersReducedMotion();
+    const list = kindred || [];
+    const arcs = list.map((person) => ({ person, coords: greatCircleArc(me, person), pinned: false }));
+
+    const firstRun = !introPlayedRef.current;
+    introPlayedRef.current = true;
+    const startAt = performance.now() + (firstRun && !reduced ? INTRO_MS * 0.7 : 150);
+    let drawn = false;
+    let frame;
+
+    const dropPin = (arc) => {
+      const marker = new mapboxgl.Marker({
+        element: buildKindredEl(arc.person, (p) => latestRef.current.onSelect(p)),
+        anchor: 'center',
+      })
+        .setLngLat([arc.person.lng, arc.person.lat])
+        .addTo(map);
+      kindredPinsRef.current.push({ marker, person: arc.person });
+      hideFarSidePins();
+    };
+
+    // A pin on the far side of the globe must not show through the planet.
+    const QUARTER_GLOBE_KM = 6371 * (Math.PI / 2) * 0.97;
+    function hideFarSidePins() {
+      const c = map.getCenter();
+      const globeView = map.getZoom() < 5;
+      kindredPinsRef.current.forEach(({ marker, person }) => {
+        const far = globeView && haversineKm({ lat: c.lat, lng: c.lng }, person) > QUARTER_GLOBE_KM;
+        marker.getElement().classList.toggle('iw-far', far);
+      });
+    }
+    map.on('move', hideFarSidePins);
+
+    const tick = (now) => {
+      const lines = [];
+      const pulses = [];
+      let allDrawn = true;
+
+      arcs.forEach((arc, i) => {
+        const t0 = startAt + i * ARC_STAGGER_MS;
+        const progress = reduced ? 1 : clamp01((now - t0) / ARC_DRAW_MS);
+        if (progress < 1) allDrawn = false;
+
+        if (!drawn) {
+          const part = sliceLine(arc.coords, easeOutCubic(progress));
+          if (part.length > 1) lines.push(lineFeature(part));
+        }
+        if (progress >= 1 && !arc.pinned) {
+          arc.pinned = true;
+          dropPin(arc);
+        }
+        if (progress >= 1 && !reduced) {
+          const period = PULSE_PERIOD_MS + i * 380;
+          const u = ((now - t0 - ARC_DRAW_MS) % period) / period;
+          pulses.push({
+            type: 'Feature',
+            // Fade in as it leaves home and out as it arrives.
+            properties: { o: Math.sin(Math.PI * u) },
+            geometry: { type: 'Point', coordinates: pointOnLine(arc.coords, u) },
+          });
+        }
+      });
+
+      if (!drawn) {
+        map.getSource('kindred-arcs').setData({ type: 'FeatureCollection', features: lines });
+        drawn = allDrawn;
+      }
+      if (!reduced) {
+        map.getSource('kindred-pulses').setData({ type: 'FeatureCollection', features: pulses });
+        frame = requestAnimationFrame(tick);
+      } else if (!drawn) {
+        frame = requestAnimationFrame(tick);
+      }
+    };
+    frame = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      map.off('move', hideFarSidePins);
+      kindredPinsRef.current.forEach(({ marker }) => marker.remove());
+      kindredPinsRef.current = [];
+      try {
+        map.getSource('kindred-arcs')?.setData(emptyCollection());
+        map.getSource('kindred-pulses')?.setData(emptyCollection());
+      } catch (e) {
+        // The map was already removed.
+      }
+    };
+  }, [kindred, me, loaded]);
+
+  // 6. Selecting someone draws a bright line from me to them.
+  useEffect(() => {
+    if (!loaded) return undefined;
+    const map = mapRef.current;
+    const source = map.getSource('selected-arc');
+    const person = selectedId && people.find((p) => p.id === selectedId);
+    if (!person) {
+      source.setData(emptyCollection());
+      return undefined;
+    }
+
+    const coords = greatCircleArc(me, person);
+    if (prefersReducedMotion()) {
+      source.setData({ type: 'FeatureCollection', features: [lineFeature(coords)] });
+      return undefined;
+    }
+    const startAt = performance.now();
+    let frame;
+    const tick = (now) => {
+      const progress = clamp01((now - startAt) / SELECTED_ARC_MS);
+      const part = sliceLine(coords, easeOutCubic(progress));
+      if (part.length > 1) source.setData({ type: 'FeatureCollection', features: [lineFeature(part)] });
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId, me, loaded]);
 
   if (!token || error) {
     return (

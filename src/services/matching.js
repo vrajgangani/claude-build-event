@@ -40,3 +40,19 @@ export function matchProfiles(me, other) {
     sharedGoals,
   };
 }
+
+// "Kindred minds": the strongest matches, one per city and far enough away to be worth a line
+// across the globe. `scored` must already be sorted best match first.
+export function pickKindred(scored, me, { max = 6, minKm = 1200, distanceKm } = {}) {
+  const picked = [];
+  const cities = new Set([String(me.city || '').toLowerCase()]);
+  for (const person of scored) {
+    if (picked.length >= max) break;
+    const city = String(person.city || '').toLowerCase();
+    if (cities.has(city)) continue;
+    if (distanceKm && distanceKm(me, person) < minKm) continue;
+    cities.add(city);
+    picked.push(person);
+  }
+  return picked;
+}

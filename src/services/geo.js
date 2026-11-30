@@ -91,3 +91,59 @@ export function buildDensityCells(people, cellDeg = 0.0045) {
   });
   return { type: 'FeatureCollection', features };
 }
+
+// Points along the shortest path over the globe between two places.
+// Longitudes are unwrapped (may pass ±180) so the line never jumps across the map.
+export function greatCircleArc(from, to, steps = 80) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const toDeg = (r) => (r * 180) / Math.PI;
+  const lat1 = toRad(from.lat);
+  const lng1 = toRad(from.lng);
+  const lat2 = toRad(to.lat);
+  const lng2 = toRad(to.lng);
+  const d =
+    2 *
+    Math.asin(
+      Math.sqrt(
+        Math.sin((lat2 - lat1) / 2) ** 2 +
+          Math.cos(lat1) * Math.cos(lat2) * Math.sin((lng2 - lng1) / 2) ** 2
+      )
+    );
+  if (d < 1e-6) return [[from.lng, from.lat], [to.lng, to.lat]];
+
+  const coords = [];
+  let prevLng = from.lng;
+  for (let i = 0; i <= steps; i += 1) {
+    const f = i / steps;
+    const a = Math.sin((1 - f) * d) / Math.sin(d);
+    const b = Math.sin(f * d) / Math.sin(d);
+    const x = a * Math.cos(lat1) * Math.cos(lng1) + b * Math.cos(lat2) * Math.cos(lng2);
+    const y = a * Math.cos(lat1) * Math.sin(lng1) + b * Math.cos(lat2) * Math.sin(lng2);
+    const z = a * Math.sin(lat1) + b * Math.sin(lat2);
+    const lat = toDeg(Math.atan2(z, Math.hypot(x, y)));
+    let lng = toDeg(Math.atan2(y, x));
+    while (lng - prevLng > 180) lng -= 360;
+    while (lng - prevLng < -180) lng += 360;
+    prevLng = lng;
+    coords.push([lng, lat]);
+  }
+  return coords;
+}
+
+// The first `t` (0–1) of a line, ending on an interpolated point so growth looks continuous.
+export function sliceLine(coords, t) {
+  if (t >= 1) return coords;
+  const pos = (coords.length - 1) * Math.max(0, t);
+  const idx = Math.floor(pos);
+  const frac = pos - idx;
+  const out = coords.slice(0, idx + 1);
+  const a = coords[idx];
+  const b = coords[idx + 1];
+  if (b && frac > 0) out.push([a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]);
+  return out;
+}
+
+export function pointOnLine(coords, t) {
+  const part = sliceLine(coords, Math.min(1, Math.max(0, t)));
+  return part[part.length - 1];
+}

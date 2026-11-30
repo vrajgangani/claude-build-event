@@ -7,6 +7,7 @@ This is a front-end demo. There is no backend and no sign-in; the members on the
 ## What it does
 
 - Rotating Mapbox globe with clusters of members.
+- Kindred lines: warm arcs draw themselves from you to your six strongest matches in other parts of the world, with light travelling along them. The dock at the bottom lists the same people; click one to fly there along a bright line.
 - Search a city, state or country (try "Ahmedabad") and the camera flies down to it in 3D. Columns show where members are concentrated; avatars appear as you get closer.
 - "Similar mindset only" keeps people who match you 40% or more, based on shared interests, shared skills, what you can teach each other, and what you are both looking for.
 - Click anyone to see their profile and why you match.

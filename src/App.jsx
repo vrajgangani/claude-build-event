@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import WorldMap from './components/WorldMap';
-import { FilterPanel, PersonDrawer, ProfileModal } from './components/Panels';
+import { FilterPanel, KindredDock, PersonDrawer, ProfileModal } from './components/Panels';
 import { CITIES, DEFAULT_ME, SEED_PEOPLE } from './data/seedPeople';
 import { bboxOfPoints, haversineKm, locateByIp, nearestOf } from './services/geo';
-import { matchProfiles } from './services/matching';
+import { matchProfiles, pickKindred } from './services/matching';
 
 const STORAGE_KEY = 'indieworld_profile_v1';
 const SIMILAR_MIN = 40;
@@ -90,6 +90,9 @@ export default function App() {
     [scored, scope, similarOnly, me]
   );
 
+  // My strongest matches in other parts of the world; the map draws a warm line to each.
+  const kindred = useMemo(() => pickKindred(scored, me, { distanceKm: haversineKm }), [scored, me]);
+
   const selectedPerson = selected ? scored.find((p) => p.id === selected) : null;
 
   const flyToScope = (nextScope, profile = me) => {
@@ -146,7 +149,16 @@ export default function App() {
         onSelect={handleSelect}
         focus={focus}
         leftPad={wide ? PANEL_WIDTH + 24 : 0}
+        kindred={kindred}
       />
+
+      {!selectedPerson && (
+        <KindredDock
+          kindred={kindred}
+          onSelect={handleSelect}
+          leftPad={wide ? PANEL_WIDTH + 24 : 0}
+        />
+      )}
 
       <FilterPanel
         me={me}
