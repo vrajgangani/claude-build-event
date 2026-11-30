@@ -1,28 +1,34 @@
-# Argon — The 3D Indie Hacker World.
+# Argon
 
-An interactive 3D spatial village and directory where indie hackers around the globe claim a 3D cabin pinned to their city, customize their miniature coding & desk setup (MacBook Pro, Studio Displays, Ultrawide monitors, mechanical keyboards, coffee mugs, desk lamps), and showcase their SaaS product on an elevated rooftop billboard.
+A 3D world map for finding indie hackers with a similar mindset: near you, in your city, your state, your country, or anywhere.
 
-The globe uses MapLibre with public CARTO vector tiles, so it needs no Mapbox token; an internet connection is required for map tiles.
+This is a front-end demo. There is no backend and no sign-in; the members on the map are generated sample data, and your own profile is kept in your browser.
 
-Built in **React.js + Three.js** and styled strictly with the **Mobbin Design System (`DESIGN-mobbin.md`)**:
-- **Gallery-White Monochrome Chrome:** `#ffffff` canvas, `#f3f3f3` soft containers, `#f0f0f0` borderless inputs, `#e0e0e0` 1px hairlines, and `#141414` near-black ink.
-- **Single Commercial Accent:** `#0066ff` Electric Blue reserved strictly for Featured cabins and Verified MRR badges.
-- **Geometry:** `9999px` stadium pills for all interactive buttons/toggles/nav, `24px` card geometry, `30%` iOS-style squircles for SaaS logos, and grayscale founder portraits.
-- **Typography:** Variable `652` display/headings with declarative terminal periods, `456` body text, and `300` light lead subtitles.
+## What it does
 
-## Quick Start
+- Rotating Mapbox globe with clusters of members.
+- Search a city, state or country (try "Ahmedabad") and the camera flies down to it in 3D. Columns show where members are concentrated; avatars appear as you get closer.
+- "Similar mindset only" keeps people who match you 40% or more, based on shared interests, shared skills, what you can teach each other, and what you are both looking for.
+- Click anyone to see their profile and why you match.
+- "Profile" lets you set your city, interests, skills and goals. Your city is suggested from your IP address.
+
+## Run it
+
+1. Create a `.env` file in the project root containing your public Mapbox token under the name `VITE_MAPBOX_ACCESS_TOKEN`.
+2. Install and start:
 
 ```bash
-cd /Users/vraj.g/Desktop/lab/Argon
 npm install
 npm run dev
 ```
 
-## Connecting Live Credentials (X.com OAuth 2.0 + Supabase)
+`npm run build` writes the static site to `dist/`, which can be hosted anywhere. The Mapbox token is baked into the build, so restrict it to your site's URL in the Mapbox dashboard.
 
-1. Copy `.env.example` to `.env.local` (or click the **API Keys** button in the top navigation bar inside the app):
-   - `VITE_SUPABASE_URL`: Your Supabase project URL
-   - `VITE_SUPABASE_ANON_KEY`: Your Supabase public anon key
-   - `VITE_X_CLIENT_ID`: Your X.com (Twitter) OAuth 2.0 Client ID
-2. Run the SQL schema provided inside the **API Keys** modal (or in `src/services/authAndDb.js`) in your Supabase SQL Editor.
-# claude-build-event
+## Where things are
+
+- `src/App.jsx`: state, filtering, camera targets.
+- `src/components/WorldMap.jsx`: the Mapbox map, clusters, 3D columns, avatar pins, fly-to animation.
+- `src/components/Panels.jsx`: filter panel, person drawer, profile form.
+- `src/data/seedPeople.js`: sample members and cities.
+- `src/services/matching.js`: the match score.
+- `src/services/geo.js`: IP location, distances, map framing.
