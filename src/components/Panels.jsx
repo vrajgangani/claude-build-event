@@ -123,10 +123,10 @@ export function FilterPanel({ me, scope, onScope, similarOnly, onSimilarOnly, re
     >
       <div style={{ padding: '16px 16px 12px', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span className="app-icon-squircle" style={{ width: 32, height: 32, background: '#141414', color: '#fff', fontSize: 14 }}>
-          A
+          I
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 652, fontSize: 18, lineHeight: 1.1 }}>Argon</div>
+          <div style={{ fontWeight: 652, fontSize: 18, lineHeight: 1.1 }}>Indie World</div>
           <div className="type-caption" style={{ color: '#707070' }}>Find indie hackers who think like you.</div>
         </div>
         <button type="button" className="btn-pill-soft" style={{ height: 32, padding: '0 10px' }} onClick={onEditProfile}>

@@ -1,4 +1,4 @@
-# Argon
+# Indie World
 
 A 3D world map for finding indie hackers with a similar mindset: near you, in your city, your state, your country, or anywhere.
 

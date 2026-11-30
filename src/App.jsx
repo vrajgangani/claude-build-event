@@ -5,7 +5,7 @@ import { CITIES, DEFAULT_ME, SEED_PEOPLE } from './data/seedPeople';
 import { bboxOfPoints, haversineKm, locateByIp, nearestOf } from './services/geo';
 import { matchProfiles } from './services/matching';
 
-const STORAGE_KEY = 'argon_profile_v1';
+const STORAGE_KEY = 'indieworld_profile_v1';
 const SIMILAR_MIN = 40;
 const NEAR_KM = 4;
 const PANEL_WIDTH = 368;
