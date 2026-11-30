@@ -8,6 +8,8 @@ This is a front-end demo. There is no backend and no sign-in; the members on the
 
 - Rotating Mapbox globe with clusters of members.
 - Kindred lines: warm arcs draw themselves from you to your six strongest matches in other parts of the world, with light travelling along them. The dock at the bottom lists the same people; click one to fly there along a bright line.
+- Hand control: click "Control with your hand" and steer the globe with a bare hand in front of the webcam. Pinch and drag to spin it, pinch a person to visit them, move two pinching hands apart to zoom. Tracking runs in the browser; no video leaves the device.
+- Wave hello: wave your hand (or press "Wave hello" in a profile) and a greeting travels along the line to that person. With no profile open, it goes to all six kindred minds. This is a demo, so nothing is actually sent.
 - Search a city, state or country (try "Ahmedabad") and the camera flies down to it in 3D. Columns show where members are concentrated; avatars appear as you get closer.
 - "Similar mindset only" keeps people who match you 40% or more, based on shared interests, shared skills, what you can teach each other, and what you are both looking for.
 - Click anyone to see their profile and why you match.
@@ -55,3 +57,5 @@ npm run dev
 - `src/data/seedPeople.js`: sample members and cities.
 - `src/services/matching.js`: the match score.
 - `src/services/geo.js`: IP location, distances, map framing.
+- `src/components/HandControl.jsx`: webcam, hand tracking (MediaPipe), the hand cursor.
+- `src/services/handGestures.js`: turns hand landmarks into pinch-drag, tap, zoom and wave.

@@ -615,7 +615,213 @@ button:focus-visible,
   outline-offset: 2px;
 }
 
+/* ==========================================================================
+   Hand control — steer the globe with a bare hand in front of the camera
+   ========================================================================== */
+.iw-hand {
+  position: absolute;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.iw-hand-toggle {
+  height: 40px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-full);
+  font-family: var(--font-saans);
+  font-size: 14px;
+  font-weight: 600;
+  font-variation-settings: "wght" 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 150ms ease, transform 120ms var(--ease-out);
+}
+.iw-hand-toggle:hover { border-color: var(--color-ink); }
+.iw-hand-toggle:active { transform: scale(0.97); }
+.iw-hand-card {
+  width: 232px;
+  padding: 8px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--rounded-md);
+  animation: iw-modal-in 240ms var(--ease-out) both;
+}
+.iw-hand-card[hidden] { display: none; }
+.iw-hand-preview {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #141414;
+}
+/* Mirrored, so moving your hand right moves it right on screen. */
+.iw-hand-preview video,
+.iw-hand-preview canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.iw-hand-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(20, 20, 20, 0.7);
+  color: #ffffff;
+  cursor: pointer;
+}
+.iw-hand-status {
+  padding: 8px 6px 2px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variation-settings: "wght" 600;
+  min-height: 28px;
+}
+.iw-hand-status ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-weight: 456;
+  font-variation-settings: "wght" 456;
+}
+.iw-hand-note {
+  padding: 2px 6px 4px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.iw-hand-error {
+  max-width: 300px;
+  padding: 10px 14px;
+  background: var(--color-canvas);
+  border: 1px solid var(--color-hairline);
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* The cursor your hand moves. The element sits at 0,0 and is moved with a transform. */
+.iw-hand-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+.iw-hand-cursor::before,
+.iw-hand-cursor::after {
+  content: "";
+  position: absolute;
+  border-radius: 9999px;
+  translate: -50% -50%;
+}
+.iw-hand-cursor::before {
+  width: 34px;
+  height: 34px;
+  border: 2.5px solid var(--color-kindred-soft);
+  box-shadow: 0 0 18px 2px rgba(255, 157, 46, 0.6);
+  transition: width 140ms var(--ease-out), height 140ms var(--ease-out), background-color 140ms ease;
+}
+.iw-hand-cursor::after {
+  width: 6px;
+  height: 6px;
+  background: #ffffff;
+}
+.iw-hand-cursor[data-pinching="true"]::before {
+  width: 18px;
+  height: 18px;
+  background: rgba(255, 157, 46, 0.55);
+}
+.iw-hand-cursor[data-tap="true"]::before {
+  animation: iw-tap 320ms var(--ease-out);
+}
+@keyframes iw-tap {
+  from { scale: 1; opacity: 1; }
+  to { scale: 3; opacity: 0; }
+}
+
+/* Wave hello */
+.iw-wave-btn { gap: 8px; }
+.iw-wave-btn:hover .iw-wave-hand,
+.iw-toast .iw-wave-hand {
+  animation: iw-wave-hand 900ms ease-in-out 1;
+  transform-origin: 60% 90%;
+}
+@keyframes iw-wave-hand {
+  0%, 100% { rotate: 0deg; }
+  20%, 60% { rotate: 18deg; }
+  40%, 80% { rotate: -12deg; }
+}
+.iw-wave-ripple {
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.iw-wave-ripple::before,
+.iw-wave-ripple::after {
+  content: "";
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 9999px;
+  border: 2.5px solid var(--color-kindred-soft);
+  translate: -50% -50%;
+  animation: iw-ripple 1500ms var(--ease-out) both;
+}
+.iw-wave-ripple::after { animation-delay: 260ms; }
+@keyframes iw-ripple {
+  from { scale: 0.3; opacity: 1; }
+  to { scale: 3.4; opacity: 0; }
+}
+.iw-toast {
+  position: absolute;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--color-ink);
+  color: var(--color-on-primary);
+  border-radius: var(--rounded-full);
+  font-size: 14px;
+  font-weight: 600;
+  font-variation-settings: "wght" 600;
+  white-space: nowrap;
+  animation: iw-dock-rise 300ms var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .iw-hand-card,
+  .iw-toast,
+  .iw-wave-hand,
+  .iw-hand-cursor[data-tap="true"]::before { animation: none; }
+  .iw-wave-ripple::before { animation: none; scale: 1.6; opacity: 0.8; }
+  .iw-wave-ripple::after { display: none; }
   .iw-kindred-pin,
   .iw-dock,
   .iw-drawer,

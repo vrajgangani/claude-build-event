@@ -16,6 +16,9 @@ const PULSE_PERIOD_MS = 3600;
 const SELECTED_ARC_MS = 900;
 const SPIN_DEG_PER_SEC = 3;
 const SPIN_RESUME_MS = 500;
+const WAVE_PULSES = 3;
+const WAVE_PULSE_MS = 1100;
+const WAVE_PULSE_GAP_MS = 190;
 
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
@@ -130,8 +133,10 @@ function buildAvatarEl(person, { selected, onClick }) {
  * - focus: { type: 'world' } | { type: 'bbox', bbox } | { type: 'point', center, zoom }
  *   A new object flies the camera there.
  * - kindred: the visitor's closest minds; each gets a warm line drawn to it from "me"
+ * - wave: { tick, targets } — when tick changes, a greeting travels from me to each target
+ * - apiRef: receives { panBy, zoomBy, holdSpin } so hand control can steer the camera
  */
-export default function WorldMap({ people, me, selectedId, onSelect, focus, leftPad, kindred }) {
+export default function WorldMap({ people, me, selectedId, onSelect, focus, leftPad, kindred, wave, apiRef }) {
   const token = mapboxKeyFromEnv();
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -143,6 +148,7 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
   const kindredPinsRef = useRef([]);
   const introPlayedRef = useRef(false);
   const openedRef = useRef(false);
+  const handHoldRef = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
 
@@ -317,6 +323,25 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
         layout: roundLine,
         paint: { 'line-color': '#ffffff', 'line-width': 2.2, 'line-opacity': 1 },
       });
+      map.addSource('wave-pulses', { type: 'geojson', data: emptyCollection() });
+      map.addLayer({
+        id: 'wave-pulse-glow',
+        type: 'circle',
+        source: 'wave-pulses',
+        paint: {
+          'circle-color': '#ff9d2e',
+          'circle-radius': 20,
+          'circle-blur': 1,
+          'circle-opacity': ['get', 'o'],
+        },
+      });
+      map.addLayer({
+        id: 'wave-pulse',
+        type: 'circle',
+        source: 'wave-pulses',
+        paint: { 'circle-color': '#ffffff', 'circle-radius': 4.5, 'circle-opacity': ['get', 'o'] },
+      });
+
       map.addLayer({
         id: 'kindred-pulse-glow',
         type: 'circle',
@@ -445,7 +470,7 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
     const spin = (now) => {
       const dt = Math.min(now - last, 100);
       last = now;
-      if (spinRef.current && !prefersReducedMotion() && !map.isMoving() && map.getZoom() < 3.5) {
+      if (spinRef.current && !handHoldRef.current && !prefersReducedMotion() && !map.isMoving() && map.getZoom() < 3.5) {
         const c = map.getCenter();
         map.jumpTo({ center: [c.lng - (SPIN_DEG_PER_SEC * dt) / 1000, c.lat] });
       }
@@ -654,6 +679,98 @@ export default function WorldMap({ people, me, selectedId, onSelect, focus, left
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [selectedId, me, loaded]);
+
+  // 7. A wave: bursts of light leave me, travel the line, and ripple where they land.
+  useEffect(() => {
+    if (!loaded || !wave?.tick) return undefined;
+    const map = mapRef.current;
+    const source = map.getSource('wave-pulses');
+    const routes = (wave.targets || []).map((person) => ({ person, coords: greatCircleArc(me, person) }));
+    if (!routes.length) return undefined;
+
+    const ripples = [];
+    const land = (person) => {
+      const el = document.createElement('span');
+      el.className = 'iw-wave-ripple';
+      ripples.push(new mapboxgl.Marker({ element: el, anchor: 'center' }).setLngLat([person.lng, person.lat]).addTo(map));
+    };
+
+    if (prefersReducedMotion()) {
+      routes.forEach((r) => land(r.person));
+      const timer = setTimeout(() => ripples.forEach((m) => m.remove()), 1600);
+      return () => {
+        clearTimeout(timer);
+        ripples.forEach((m) => m.remove());
+      };
+    }
+
+    const startAt = performance.now();
+    const total = WAVE_PULSE_MS + (WAVE_PULSES - 1) * WAVE_PULSE_GAP_MS;
+    let landed = false;
+    let frame;
+    const tick = (now) => {
+      const elapsed = now - startAt;
+      const features = [];
+      routes.forEach((r) => {
+        for (let i = 0; i < WAVE_PULSES; i += 1) {
+          const u = (elapsed - i * WAVE_PULSE_GAP_MS) / WAVE_PULSE_MS;
+          if (u <= 0 || u >= 1) continue;
+          features.push({
+            type: 'Feature',
+            properties: { o: Math.min(1, Math.sin(Math.PI * u) * 1.6) },
+            geometry: { type: 'Point', coordinates: pointOnLine(r.coords, easeOutCubic(u)) },
+          });
+        }
+      });
+      source.setData({ type: 'FeatureCollection', features });
+      if (!landed && elapsed >= WAVE_PULSE_MS * 0.8) {
+        landed = true;
+        routes.forEach((r) => land(r.person));
+      }
+      if (elapsed < total) frame = requestAnimationFrame(tick);
+      else source.setData(emptyCollection());
+    };
+    frame = requestAnimationFrame(tick);
+    const cleanupTimer = setTimeout(() => ripples.forEach((m) => m.remove()), total + 1800);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(cleanupTimer);
+      ripples.forEach((m) => m.remove());
+      try {
+        source.setData(emptyCollection());
+      } catch (e) {
+        // The map was already removed.
+      }
+    };
+  }, [wave?.tick, loaded]);
+
+  // 8. Camera controls for hand control: drag the globe by pixels, zoom, pause the idle spin.
+  useEffect(() => {
+    if (!apiRef) return undefined;
+    if (!loaded) {
+      apiRef.current = null;
+      return undefined;
+    }
+    const map = mapRef.current;
+    apiRef.current = {
+      panBy: (dx, dy) => {
+        userTouchedRef.current = true;
+        map.panBy([-dx, -dy], { animate: false });
+      },
+      zoomBy: (delta) => {
+        userTouchedRef.current = true;
+        map.setZoom(Math.min(16, Math.max(0.6, map.getZoom() + delta)));
+      },
+      holdSpin: (hold) => {
+        handHoldRef.current = hold;
+        if (!hold && map.getZoom() < 3.5) spinRef.current = true;
+      },
+    };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef, loaded]);
 
   if (!token || error) {
     return (

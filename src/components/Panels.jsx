@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Globe2, LocateFixed, MapPin, Search, Sparkles, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Globe2, Hand, LocateFixed, MapPin, Search, Sparkles, X } from 'lucide-react';
 import { CITIES, INTERESTS, LOOKING_FOR, SKILLS } from '../data/seedPeople';
 
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
@@ -124,6 +124,16 @@ export function KindredDock({ kindred, onSelect, leftPad = 0 }) {
         ))}
       </span>
     </nav>
+  );
+}
+
+export function WaveToast({ message, leftPad = 0 }) {
+  if (!message) return null;
+  return (
+    <div className="iw-toast" role="status" style={{ left: `calc(50% + ${leftPad / 2}px)` }}>
+      <Hand size={16} className="iw-wave-hand" aria-hidden="true" />
+      {message}
+    </div>
   );
 }
 
@@ -353,7 +363,7 @@ function TagRow({ title, tags, highlighted = [] }) {
   );
 }
 
-export function PersonDrawer({ person, distanceKm, onClose }) {
+export function PersonDrawer({ person, distanceKm, onClose, waved, onWave }) {
   const d = person.detail;
   const reasons = [
     d.sharedInterests.length && `You both care about ${d.sharedInterests.slice(0, 3).join(', ')}.`,
@@ -409,6 +419,16 @@ export function PersonDrawer({ person, distanceKm, onClose }) {
           <p style={{ marginTop: 8, fontSize: 13, color: '#adadad' }}>Not much overlap yet, which can be a reason to talk.</p>
         )}
       </div>
+
+      <button
+        type="button"
+        className={waved ? 'btn-outline iw-wave-btn' : 'btn-primary iw-wave-btn'}
+        style={{ width: '100%', marginTop: 12 }}
+        onClick={onWave}
+      >
+        {waved ? <Check size={16} aria-hidden="true" /> : <Hand size={16} className="iw-wave-hand" aria-hidden="true" />}
+        {waved ? `Waved at ${person.name.split(' ')[0]}. Wave again` : `Wave hello to ${person.name.split(' ')[0]}`}
+      </button>
 
       <p className="type-body-sm" style={{ marginTop: 16 }}>{person.bio}</p>
 

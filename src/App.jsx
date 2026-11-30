@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import WorldMap from './components/WorldMap';
-import { FilterPanel, KindredDock, PersonDrawer, ProfileModal } from './components/Panels';
+import HandControl from './components/HandControl';
+import { FilterPanel, KindredDock, PersonDrawer, ProfileModal, WaveToast } from './components/Panels';
 import { CITIES, DEFAULT_ME, SEED_PEOPLE } from './data/seedPeople';
 import { bboxOfPoints, haversineKm, locateByIp, nearestOf } from './services/geo';
 import { matchProfiles, pickKindred } from './services/matching';
@@ -45,6 +46,11 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [detectedCity, setDetectedCity] = useState('');
   const [wide, setWide] = useState(() => window.innerWidth > 820);
+  const [wave, setWave] = useState({ tick: 0, targets: [] });
+  const [wavedIds, setWavedIds] = useState(() => new Set());
+  const [toast, setToast] = useState('');
+  const mapApiRef = useRef(null);
+  const latestRef = useRef({});
 
   useEffect(() => {
     const onResize = () => setWide(window.innerWidth > 820);
@@ -94,6 +100,28 @@ export default function App() {
   const kindred = useMemo(() => pickKindred(scored, me, { distanceKm: haversineKm }), [scored, me]);
 
   const selectedPerson = selected ? scored.find((p) => p.id === selected) : null;
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(''), 3200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // A wave says hello: to the open profile, or to every kindred mind when nobody is open.
+  // Called by the button in the profile and by an actual wave of the hand.
+  latestRef.current = { selectedPerson, kindred };
+  const handleWave = () => {
+    const { selectedPerson: person, kindred: minds } = latestRef.current;
+    const targets = person ? [person] : minds;
+    if (!targets.length) return;
+    setWave((w) => ({ tick: w.tick + 1, targets }));
+    setWavedIds((prev) => new Set([...prev, ...targets.map((t) => t.id)]));
+    setToast(
+      person
+        ? `You waved at ${person.name}.`
+        : `You waved at your ${targets.length} kindred minds.`
+    );
+  };
 
   const flyToScope = (nextScope, profile = me) => {
     if (nextScope.type === 'world') {
@@ -150,7 +178,12 @@ export default function App() {
         focus={focus}
         leftPad={wide ? PANEL_WIDTH + 24 : 0}
         kindred={kindred}
+        wave={wave}
+        apiRef={mapApiRef}
       />
+
+      {wide && <HandControl apiRef={mapApiRef} onWave={handleWave} leftPad={PANEL_WIDTH + 24} />}
+      <WaveToast message={toast} leftPad={wide ? PANEL_WIDTH + 24 : 0} />
 
       {!selectedPerson && (
         <KindredDock
@@ -177,6 +210,8 @@ export default function App() {
         <PersonDrawer
           person={selectedPerson}
           distanceKm={haversineKm(me, selectedPerson)}
+          waved={wavedIds.has(selectedPerson.id)}
+          onWave={handleWave}
           onClose={() => setSelected(null)}
         />
       )}
